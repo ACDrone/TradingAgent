@@ -13,6 +13,7 @@ import zipfile
 
 import numpy as np
 import pandas as pd
+from pandas.api.types import is_numeric_dtype
 
 REQUIRED_COLUMNS = ["Timestamp", "Open", "High", "Low", "Close", "Volume"]
 
@@ -53,7 +54,7 @@ def _standardize_columns(df: pd.DataFrame) -> pd.DataFrame:
 
 def _parse_timestamp_mixed(series: pd.Series) -> pd.Series:
     """Parse mixed timestamp formats and return UTC timestamps."""
-    if np.issubdtype(series.dtype, np.number):
+    if is_numeric_dtype(series.dtype):
         vals = series.astype("float64")
         finite = vals[np.isfinite(vals)]
         if finite.empty:
