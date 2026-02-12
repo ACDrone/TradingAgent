@@ -700,8 +700,20 @@ def realtime_single_entry_monitor(
         out = out[~out.index.duplicated(keep="last")].sort_index()
         return out
 
+    base = ohlcv.copy() if isinstance(ohlcv, pd.DataFrame) else pd.DataFrame()
+    if not base.empty:
+        base = base.copy()
+        if "Timestamp" in base.columns and not isinstance(base.index, pd.DatetimeIndex):
+            base["Timestamp"] = pd.to_datetime(base["Timestamp"], utc=True, errors="coerce")
+            base = base.dropna(subset=["Timestamp"]).set_index("Timestamp")
+        for col in ["Open", "High", "Low", "Close", "Volume"]:
+            if col in base.columns:
+                base[col] = pd.to_numeric(base[col], errors="coerce")
+        keep = [c for c in ["Open", "High", "Low", "Close", "Volume"] if c in base.columns]
+        base = base[keep].dropna().sort_index()
+
     try:
-        raw = _merge_with_live(ohlcv)
+        raw = _merge_with_live(base)
     except Exception as exc:
         raise RuntimeError(f"Unable to fetch live data for {symbol}: {exc}") from exc
 
@@ -719,8 +731,9 @@ def realtime_single_entry_monitor(
     tr = frame[(frame.index >= train_start) & (frame.index < now_ts)].copy()
     needed = feature_cols + [f"target_r_{h}" for h in horizons]
     tr = tr.dropna(subset=needed)
-    if len(tr) < 1500:
-        raise ValueError("Not enough training rows before realtime entry.")
+    min_rows = min(1500, max(600, int(0.55 * len(frame))))
+    if len(tr) < min_rows:
+        raise ValueError(f"Not enough training rows before realtime entry. need>={min_rows}, got={len(tr)}")
 
     model = MultiHorizonProbabilisticModel(horizons=horizons, feature_cols=feature_cols, config=model_cfg)
     model.fit(tr)

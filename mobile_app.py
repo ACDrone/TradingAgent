@@ -199,16 +199,8 @@ def _run_job(job_id: str, form: dict[str, str]) -> None:
         poll_seconds = max(5, int(float(form.get("poll_seconds", "20"))))
         max_monitor_hours = max(1.0, float(form.get("max_monitor_hours", "24")))
 
-        _append_log(job_id, f"Loading data: {csv_path}")
-        df, rep = load_ohlcv_csv(csv_path)
-        _append_log(job_id, f"Loaded rows={rep.rows_final} range={rep.start_ts} -> {rep.end_ts}")
-
-        bundle = prepare_feature_bundle(df, horizons=HORIZONS, dropna=False)
-        frame = bundle.frame.copy()
-        frame["regime"] = infer_regime(frame)
-
         bt_cfg = BacktestConfig(
-            horizons=tuple(bundle.horizons),
+            horizons=tuple(HORIZONS),
             train_years=2,
             test_months=3,
             step_months=1,
@@ -222,6 +214,12 @@ def _run_job(job_id: str, form: dict[str, str]) -> None:
         )
 
         if mode == "explain":
+            _append_log(job_id, f"Loading data: {csv_path}")
+            df, rep = load_ohlcv_csv(csv_path)
+            _append_log(job_id, f"Loaded rows={rep.rows_final} range={rep.start_ts} -> {rep.end_ts}")
+            bundle = prepare_feature_bundle(df, horizons=HORIZONS, dropna=False)
+            frame = bundle.frame.copy()
+            frame["regime"] = infer_regime(frame)
             ts = _parse_timestamp_utc(form.get("timestamp_utc", "2025-03-25 00:00:00"))
             fc, real_ts = explain_forecast_at(frame, bundle.feature_cols, bundle.horizons, ts, bt_cfg, model_cfg)
             rows = []
@@ -243,10 +241,14 @@ def _run_job(job_id: str, form: dict[str, str]) -> None:
                 JOBS[job_id].result_html = html
 
         elif mode == "realtime":
-            _append_log(job_id, f"Realtime monitor start symbol={symbol} poll={poll_seconds}s max_h={max_monitor_hours}")
+            _append_log(
+                job_id,
+                f"Realtime monitor start symbol={symbol} poll={poll_seconds}s max_h={max_monitor_hours} "
+                "(live-only mode, no local CSV load).",
+            )
             res = realtime_single_entry_monitor(
-                ohlcv=df,
-                horizons=bundle.horizons,
+                ohlcv=pd.DataFrame(),
+                horizons=HORIZONS,
                 bt_cfg=bt_cfg,
                 model_cfg=model_cfg,
                 policy_cfg=policy_cfg,
@@ -269,6 +271,12 @@ def _run_job(job_id: str, form: dict[str, str]) -> None:
                 JOBS[job_id].result_html = html
 
         else:
+            _append_log(job_id, f"Loading data: {csv_path}")
+            df, rep = load_ohlcv_csv(csv_path)
+            _append_log(job_id, f"Loaded rows={rep.rows_final} range={rep.start_ts} -> {rep.end_ts}")
+            bundle = prepare_feature_bundle(df, horizons=HORIZONS, dropna=False)
+            frame = bundle.frame.copy()
+            frame["regime"] = infer_regime(frame)
             ts = _parse_timestamp_utc(form.get("timestamp_utc", "2025-03-25 00:00:00"))
             _append_log(job_id, f"Single entry from {ts}")
             sim = single_entry_simulation(
@@ -348,4 +356,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
